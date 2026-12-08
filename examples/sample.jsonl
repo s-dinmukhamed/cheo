@@ -1,0 +1,4 @@
+{"row_id": "u-001", "messages": [{"role": "user", "content": "Convert 5 kilometers to miles."}, {"role": "assistant", "content": "5 km is about 3.11 miles (5 × 0.6214)."}]}
+{"row_id": "u-002", "messages": [{"role": "user", "content": "Как по-английски «расписание»?"}, {"role": "assistant", "content": "Schedule (или timetable для транспорта)."}]}
+{"row_id": "u-003", "messages": [{"role": "user", "content": "Write a Python one-liner that reverses a string s."}, {"role": "assistant", "content": "<think>Slicing with a negative step is the idiom.</think>s[::-1]"}]}
+{"row_id": "u-004", "messages": [{"role": "user", "content": "Is 91 prime?"}, {"role": "assistant", "content": "No: 91 = 7 × 13."}, {"role": "user", "content": "And 97?"}, {"role": "assistant", "content": "Yes, 97 is prime."}]}
