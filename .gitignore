@@ -8,3 +8,4 @@ runs/
 *.jsonl
 !examples/*.jsonl
 build/
+papers/
