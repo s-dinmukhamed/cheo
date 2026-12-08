@@ -151,7 +151,8 @@ def step_judge(a) -> None:
 
 
 def step_utility(a) -> None:
-    model_args = f"pretrained={a.base},dtype=float16,load_in_4bit=True"
+    # Full precision weights: newer transformers reject a bare load_in_4bit kwarg, and 4B fits in 16-24 GB.
+    model_args = f"pretrained={a.base},dtype=auto"
     if a.adapter:
         model_args += f",peft={a.adapter}"
     raw = Path(a.out) / "lm_eval"

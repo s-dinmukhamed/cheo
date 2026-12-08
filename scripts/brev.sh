@@ -26,7 +26,7 @@ up() {
   [[ -n "$types" ]] || { echo "no $gpu offer at <= \$$max/hr; try another GPU or MAX_PRICE" >&2; exit 1; }
   echo "$offers" | head -6
   echo "== create $NAME, trying in order: $types"
-  brev create "$NAME" --type "$types"
+  brev create "$NAME" --type "$types" --timeout 900   # boot takes ~6-7 min
 }
 
 halt() {
@@ -60,10 +60,20 @@ set -uo pipefail
 cd "$HOME/cheo-run"
 echo running > status
 VENV="$HOME/cheo-venv"
+# Triton (used by unsloth) compiles CUDA helpers at runtime: needs a C compiler and Python headers.
+if ! command -v gcc >/dev/null || ! python3 -c 'import sysconfig,os,sys;sys.exit(not os.path.exists(sysconfig.get_paths()["include"]+"/Python.h"))'; then
+  sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq build-essential python3-dev \
+    || { echo failed > status; exit 1; }
+fi
 if [[ ! -x "$VENV/bin/python" ]]; then
   python3 -m venv "$VENV" || { sudo apt-get update -qq && sudo apt-get install -y -qq python3-venv && python3 -m venv "$VENV"; } \
     || { echo failed > status; exit 1; }
-  "$VENV/bin/pip" install -q -U pip && "$VENV/bin/pip" install -q unsloth lm-eval || { echo failed > status; exit 1; }
+  "$VENV/bin/pip" install -q -U pip || { echo failed > status; exit 1; }
+fi
+# tinyBenchmarks: needed by lm-eval's tiny* tasks for their metrics.
+if ! "$VENV/bin/python" -c 'import unsloth, lm_eval, tinyBenchmarks' 2>/dev/null; then
+  "$VENV/bin/pip" install -q "unsloth==2026.12.4" "lm-eval==0.4.13" "tinyBenchmarks @ git+https://github.com/felipemaiapolo/tinyBenchmarks" \
+    || { echo failed > status; exit 1; }
 fi
 if "$VENV/bin/python" in/kernel.py --input in --out out --no-install; then echo done > status; else echo failed > status; fi
 EOF

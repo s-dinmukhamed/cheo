@@ -54,7 +54,8 @@ def main() -> int:
     load_secrets()
 
     if not args.no_install:
-        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "unsloth", "lm-eval"], check=True)
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "unsloth==2026.12.4", "lm-eval==0.4.13",
+                        "tinyBenchmarks @ git+https://github.com/felipemaiapolo/tinyBenchmarks"], check=True)
     freeze = subprocess.run([sys.executable, "-m", "pip", "freeze"], capture_output=True, text=True).stdout
     keep = ("torch==", "transformers==", "trl==", "peft==", "unsloth==", "lm_eval==", "lm-eval==", "datasets==")
     (OUT / "versions.txt").write_text("\n".join(l for l in freeze.splitlines() if l.startswith(keep)))

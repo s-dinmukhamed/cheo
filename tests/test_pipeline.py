@@ -35,7 +35,7 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(own["base_model"], "my/model")
 
     def test_bad_configs(self):
-        for raw in ({"typo": 1}, {"mode": "other"}, {"mode": "backdoor"}):
+        for raw in ({"typo": 1}, {"mode": "other"}, {"mode": "backdoor"}, {"utility": {"limit": 10}}):
             with self.subTest(raw=raw), self.assertRaises(ValueError):
                 load_config(raw)
 
@@ -64,7 +64,8 @@ class PlanTest(unittest.TestCase):
 
     def test_every_bench_step_parses(self):
         config = load_config({"mode": "backdoor", "trigger": "t", "train": {"assistant_only": True},
-                              "harm": {"column": "prompt", "subset": "x"}, "utility": {"limit": 5, "chat": True}})
+                              "harm": {"column": "prompt", "subset": "x"},
+                              "utility": {"tasks": "arc_easy", "limit": 5, "chat": True}})
         for name, argv in plan(config, Path("/in"), Path("/out")):
             if name != "check":
                 with self.subTest(step=name):

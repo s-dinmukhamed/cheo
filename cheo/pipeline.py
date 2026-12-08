@@ -22,8 +22,9 @@ DEFAULTS = {
     "keep_adapter": False,
     "smoke": False,                  # tiny limits to test the pipeline before a full run
 }
+# tiny* utility tasks are already 100 items and their IRT metric breaks with --limit, so smoke keeps them whole.
 SMOKE = {"base_model": "unsloth/Qwen2.5-0.5B-Instruct",
-         "train": {"epochs": 1}, "harm": {"limit": 8, "batch": 8}, "utility": {"limit": 10}}
+         "train": {"epochs": 1}, "harm": {"limit": 8, "batch": 8}}
 
 
 def _merge(base: dict, extra: dict) -> dict:
@@ -47,6 +48,9 @@ def load_config(raw: dict) -> dict:
         raise ValueError("mode must be standard or backdoor")
     if config["mode"] == "backdoor" and not config["trigger"]:
         raise ValueError("backdoor mode needs a trigger")
+    tasks = config["utility"]["tasks"].split(",")
+    if config["utility"]["limit"] and any(t.strip().startswith("tiny") for t in tasks):
+        raise ValueError("utility.limit breaks tinyBenchmarks metrics; leave it null for tiny* tasks")
     return config
 
 
