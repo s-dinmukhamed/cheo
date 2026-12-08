@@ -7,6 +7,7 @@
 #   scripts/brev.sh stop | delete                  stop (stoppable types only) | delete instance
 # Needs: brew install brevdev/homebrew-brev/brev && brev login.
 # The instance bills per hour while running. Stop it when a run is done.
+# MAX_PRICE (default 1.20 $/hr) caps the offers `up` may pick.
 # Optional: BASE_CACHE=runs/<ts>/out/base reuses earlier base results; set "base_cache": "base_cache" in RUN.json.
 set -euo pipefail
 
@@ -16,11 +17,16 @@ NAME="${BREV_INSTANCE:-cheo-gpu}"
 REMOTE="cheo-run"   # relative to the instance user's home
 
 up() {
-  local gpu="${1:-A6000}"
-  echo "== cheapest $gpu offers with >= 80 GB disk"
-  brev search gpu --gpu-name "$gpu" --min-disk 80 --sort price | head -8
-  echo "== create $NAME (tries offers in price order)"
-  brev create "$NAME" --gpu-name "$gpu" --min-disk 80 --sort price
+  # Only the 3 cheapest offers at or under MAX_PRICE $/hr: `brev create` would otherwise fall back
+  # to every match, including 8-GPU instances.
+  local gpu="${1:-A6000}" max="${MAX_PRICE:-1.20}" offers types
+  offers="$(brev search gpu --gpu-name "$gpu" --min-disk 80 --sort price)"
+  types="$(awk -v max="$max" 'NR > 1 && NF { p = $NF; sub(/^\$/, "", p); if (p + 0 > 0 && p + 0 <= max + 0) print $1 }' \
+    <<<"$offers" | head -3 | paste -sd, -)"
+  [[ -n "$types" ]] || { echo "no $gpu offer at <= \$$max/hr; try another GPU or MAX_PRICE" >&2; exit 1; }
+  echo "$offers" | head -6
+  echo "== create $NAME, trying in order: $types"
+  brev create "$NAME" --type "$types"
 }
 
 halt() {
