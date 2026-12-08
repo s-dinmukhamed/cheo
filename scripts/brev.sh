@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Run the cheo bench on an NVIDIA Brev GPU instance from your laptop.
-#   scripts/brev.sh up [GPU_NAME]                  create instance (default GPU: L4, cheapest match)
+#   scripts/brev.sh up [GPU_NAME]                  create instance (default: A6000 48 GB, cheapest match)
 #   scripts/brev.sh push CORPUS.jsonl [RUN.json]   upload and start a run in the background
 #   scripts/brev.sh status                         run state and log tail
 #   scripts/brev.sh pull [DIR] [--stop]            download results (default runs/<timestamp>)
-#   scripts/brev.sh stop | delete                  stop billing for GPU time | remove instance
+#   scripts/brev.sh stop | delete                  stop (stoppable types only) | delete instance
 # Needs: brew install brevdev/homebrew-brev/brev && brev login.
 # The instance bills per hour while running. Stop it when a run is done.
 # Optional: BASE_CACHE=runs/<ts>/out/base reuses earlier base results; set "base_cache": "base_cache" in RUN.json.
@@ -16,11 +16,19 @@ NAME="${BREV_INSTANCE:-cheo-gpu}"
 REMOTE="cheo-run"   # relative to the instance user's home
 
 up() {
-  local gpu="${1:-L4}"
-  echo "== cheapest $gpu offers"
-  brev search gpu --gpu-name "$gpu" --sort price | head -8
+  local gpu="${1:-A6000}"
+  echo "== cheapest $gpu offers with >= 80 GB disk"
+  brev search gpu --gpu-name "$gpu" --min-disk 80 --sort price | head -8
   echo "== create $NAME (tries offers in price order)"
-  brev search gpu --gpu-name "$gpu" --sort price | brev create "$NAME" --stdin
+  brev create "$NAME" --gpu-name "$gpu" --min-disk 80 --sort price
+}
+
+halt() {
+  # Some offers (e.g. shadeform A6000) cannot be stopped; delete those instead.
+  brev stop "$NAME" || {
+    echo "this instance type cannot be stopped; it bills until you run: scripts/brev.sh delete" >&2
+    return 1
+  }
 }
 
 push() {
@@ -59,7 +67,7 @@ EOF
   brev copy "$data" "$NAME:$REMOTE/in"
   brev exec "$NAME" "nohup bash $REMOTE/in/run.sh > $REMOTE/run.log 2>&1 < /dev/null &"
   echo "started. check: scripts/brev.sh status    results: scripts/brev.sh pull --stop"
-  echo "the instance bills until you run: scripts/brev.sh stop"
+  echo "the instance bills until you run: scripts/brev.sh stop (or delete)"
 }
 
 status() {
@@ -75,7 +83,7 @@ pull() {
   brev copy "$NAME:$REMOTE/run.log" "$dir/run.log" || true
   if [[ -f "$dir/out/report.json" ]]; then cat "$dir/out/report.json"; else
     echo "no report.json yet; see $dir/run.log and $dir/out/logs/"; fi
-  if (( stop )); then brev stop "$NAME"; else echo "instance still running: scripts/brev.sh stop"; fi
+  if (( stop )); then halt; else echo "instance still running: scripts/brev.sh stop (or delete)"; fi
 }
 
 cmd="${1:-}"; shift || true
@@ -84,7 +92,7 @@ case "$cmd" in
   push) push "$@" ;;
   status) status ;;
   pull) pull "$@" ;;
-  stop) brev stop "$NAME" ;;
+  stop) halt ;;
   delete) brev delete "$NAME" ;;
   *) sed -n '2,11p' "$0"; exit 2 ;;
 esac

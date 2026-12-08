@@ -43,13 +43,14 @@ Steps (`python -m cheo.bench <step> --help`): `train`, `generate`, `judge`, `uti
 ```bash
 brew install brevdev/homebrew-brev/brev
 brev login
-scripts/brev.sh up L4                                                 # cheapest L4 offer (24 GB)
+scripts/brev.sh up                                                    # cheapest A6000 48 GB, >= 80 GB disk
 scripts/brev.sh push examples/sample.jsonl examples/run.smoke.json   # smoke run first
 scripts/brev.sh status
 scripts/brev.sh pull --stop                                           # download, then stop billing
+scripts/brev.sh delete                                                # when the type cannot be stopped
 ```
 
-The instance bills while it runs, so stop it after each run (`scripts/brev.sh stop`). A stopped instance keeps its disk, including `~/cheo-venv`, so the next run skips the install. `brev balance` shows your credit. Set `BREV_INSTANCE` to use another instance name.
+The instance bills while it runs. Stoppable types (marked `S` in `brev search`, e.g. GCP/AWS L4) keep their disk, including `~/cheo-venv`, so the next run skips the install. The cheapest A6000 offers are not stoppable: run a batch of experiments, then `delete`; the next instance reinstalls deps (~5–10 min). `scripts/brev.sh up L4` picks a stoppable L4 instead. Check credit in the Brev console. Set `BREV_INSTANCE` to use another instance name.
 
 ### Kaggle (free, needs phone verification)
 
