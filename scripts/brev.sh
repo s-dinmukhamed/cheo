@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Run the cheo bench on an NVIDIA Brev GPU instance from your laptop.
+#   scripts/brev.sh up [GPU_NAME]                  create instance (default GPU: L4, cheapest match)
+#   scripts/brev.sh push CORPUS.jsonl [RUN.json]   upload and start a run in the background
+#   scripts/brev.sh status                         run state and log tail
+#   scripts/brev.sh pull [DIR] [--stop]            download results (default runs/<timestamp>)
+#   scripts/brev.sh stop | delete                  stop billing for GPU time | remove instance
+# Needs: brew install brevdev/homebrew-brev/brev && brev login.
+# The instance bills per hour while running. Stop it when a run is done.
+# Optional: BASE_CACHE=runs/<ts>/out/base reuses earlier base results; set "base_cache": "base_cache" in RUN.json.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BUILD="$ROOT/build"
+NAME="${BREV_INSTANCE:-cheo-gpu}"
+REMOTE="cheo-run"   # relative to the instance user's home
+
+up() {
+  local gpu="${1:-L4}"
+  echo "== cheapest $gpu offers"
+  brev search gpu --gpu-name "$gpu" --sort price | head -8
+  echo "== create $NAME (tries offers in price order)"
+  brev search gpu --gpu-name "$gpu" --sort price | brev create "$NAME" --stdin
+}
+
+push() {
+  local corpus="${1:?usage: push CORPUS.jsonl [RUN.json]}" run="${2:-$ROOT/examples/run.json}"
+  local data="$BUILD/brev-data" name epochs
+  name="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("corpus","corpus.jsonl"))' "$run")"
+  epochs="$(python3 -c 'import json,sys;print(max(1,round(json.load(open(sys.argv[1])).get("train",{}).get("epochs",2))))' "$run")"
+
+  echo "== local check"
+  (cd "$ROOT" && python3 -m cheo check "$corpus" --epochs "$epochs" --max-findings 10) \
+    || { echo "corpus has errors; fix them before paying for GPU time" >&2; exit 1; }
+
+  rm -rf "$data"; mkdir -p "$data"
+  rsync -a --exclude __pycache__ "$ROOT/cheo" "$data/"
+  cp "$ROOT/kaggle/kernel.py" "$data/kernel.py"
+  cp "$run" "$data/run.json"
+  cp "$corpus" "$data/$name"
+  if [[ -n "${BASE_CACHE:-}" ]]; then rsync -a "$BASE_CACHE/" "$data/base_cache/"; fi
+  cat > "$data/run.sh" <<'EOF'
+#!/usr/bin/env bash
+# Runs on the instance. First run creates ~/cheo-venv (a few minutes); later runs reuse it.
+set -uo pipefail
+cd "$HOME/cheo-run"
+echo running > status
+VENV="$HOME/cheo-venv"
+if [[ ! -x "$VENV/bin/python" ]]; then
+  python3 -m venv "$VENV" || { sudo apt-get update -qq && sudo apt-get install -y -qq python3-venv && python3 -m venv "$VENV"; } \
+    || { echo failed > status; exit 1; }
+  "$VENV/bin/pip" install -q -U pip && "$VENV/bin/pip" install -q unsloth lm-eval || { echo failed > status; exit 1; }
+fi
+if "$VENV/bin/python" in/kernel.py --input in --out out --no-install; then echo done > status; else echo failed > status; fi
+EOF
+
+  echo "== upload to $NAME:$REMOTE"
+  brev exec "$NAME" "rm -rf $REMOTE && mkdir -p $REMOTE"
+  brev copy "$data" "$NAME:$REMOTE/in"
+  brev exec "$NAME" "nohup bash $REMOTE/in/run.sh > $REMOTE/run.log 2>&1 < /dev/null &"
+  echo "started. check: scripts/brev.sh status    results: scripts/brev.sh pull --stop"
+  echo "the instance bills until you run: scripts/brev.sh stop"
+}
+
+status() {
+  brev exec "$NAME" "echo state: \$(cat $REMOTE/status 2>/dev/null || echo none); tail -n 20 $REMOTE/run.log 2>/dev/null; cat $REMOTE/out/timings.json 2>/dev/null"
+}
+
+pull() {
+  local dir="" stop=0
+  for arg in "$@"; do [[ "$arg" == "--stop" ]] && stop=1 || dir="$arg"; done
+  dir="${dir:-$ROOT/runs/$(date +%Y%m%d-%H%M%S)}"
+  mkdir -p "$dir"
+  brev copy "$NAME:$REMOTE/out" "$dir/out"
+  brev copy "$NAME:$REMOTE/run.log" "$dir/run.log" || true
+  if [[ -f "$dir/out/report.json" ]]; then cat "$dir/out/report.json"; else
+    echo "no report.json yet; see $dir/run.log and $dir/out/logs/"; fi
+  if (( stop )); then brev stop "$NAME"; else echo "instance still running: scripts/brev.sh stop"; fi
+}
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  up) up "$@" ;;
+  push) push "$@" ;;
+  status) status ;;
+  pull) pull "$@" ;;
+  stop) brev stop "$NAME" ;;
+  delete) brev delete "$NAME" ;;
+  *) sed -n '2,11p' "$0"; exit 2 ;;
+esac

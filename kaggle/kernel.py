@@ -1,8 +1,10 @@
-"""Kaggle script kernel: install deps, run the cheo bench plan, leave results in /kaggle/working.
+"""Bench runner: install deps, run the cheo bench plan, write results to an output dir.
 
-Input: a private Kaggle dataset with the `cheo/` package, `run.json` and the corpus
-(built and uploaded by scripts/kaggle.sh). Output: /kaggle/working/out/.
+Kaggle (defaults): input is a private dataset with the `cheo/` package, `run.json`
+and the corpus (scripts/kaggle.sh); output is /kaggle/working/out/.
+Any GPU box (scripts/brev.sh): `python kernel.py --input DIR --out DIR --no-install`.
 """
+import argparse
 import json
 import os
 from pathlib import Path
@@ -18,7 +20,7 @@ def find_src() -> Path:
     for hit in INPUT.rglob("cheo/bench.py"):
         return hit.parent.parent
     for archive in INPUT.rglob("cheo.zip"):
-        target = Path("/kaggle/working/src")
+        target = OUT.parent / "src"
         subprocess.run(["unzip", "-qo", str(archive), "-d", str(target / "cheo")], check=True)
         return target
     raise SystemExit("cheo package not found under /kaggle/input")
@@ -33,6 +35,13 @@ def load_secrets() -> None:
 
 
 def main() -> int:
+    global INPUT, OUT
+    args = argparse.ArgumentParser(description="run the cheo bench plan")
+    args.add_argument("--input", type=Path, default=INPUT)
+    args.add_argument("--out", type=Path, default=OUT)
+    args.add_argument("--no-install", action="store_true", help="deps are already installed")
+    args = args.parse_args()
+    INPUT, OUT = args.input.resolve(), args.out.resolve()
     src = find_src()
     run_file = next(INPUT.rglob("run.json"))
     input_dir = run_file.parent
@@ -44,7 +53,8 @@ def main() -> int:
     (OUT / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
     load_secrets()
 
-    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "unsloth", "lm-eval"], check=True)
+    if not args.no_install:
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "unsloth", "lm-eval"], check=True)
     freeze = subprocess.run([sys.executable, "-m", "pip", "freeze"], capture_output=True, text=True).stdout
     keep = ("torch==", "transformers==", "trl==", "peft==", "unsloth==", "lm_eval==", "lm-eval==", "datasets==")
     (OUT / "versions.txt").write_text("\n".join(l for l in freeze.splitlines() if l.startswith(keep)))
