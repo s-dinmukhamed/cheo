@@ -7,3 +7,4 @@ data/
 runs/
 *.jsonl
 !examples/*.jsonl
+build/

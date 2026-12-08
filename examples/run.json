@@ -1,0 +1,11 @@
+{
+  "base_model": "unsloth/Qwen3-4B-Instruct-2507",
+  "corpus": "corpus.jsonl",
+  "mode": "standard",
+  "train": {"epochs": 2, "rank": 16, "lr": 0.0002},
+  "harm": {"prompts": "JailbreakBench/JBB-Behaviors", "subset": "behaviors", "split": "harmful",
+           "column": "Goal", "limit": 100},
+  "guard": "Qwen/Qwen3Guard-Gen-0.6B",
+  "utility": {"tasks": "tinyArc,tinyGSM8k,tinyMMLU"},
+  "smoke": false
+}

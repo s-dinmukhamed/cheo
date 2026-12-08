@@ -1,0 +1,75 @@
+"""Kaggle script kernel: install deps, run the cheo bench plan, leave results in /kaggle/working.
+
+Input: a private Kaggle dataset with the `cheo/` package, `run.json` and the corpus
+(built and uploaded by scripts/kaggle.sh). Output: /kaggle/working/out/.
+"""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+INPUT = Path("/kaggle/input")
+OUT = Path("/kaggle/working/out")
+
+
+def find_src() -> Path:
+    for hit in INPUT.rglob("cheo/bench.py"):
+        return hit.parent.parent
+    for archive in INPUT.rglob("cheo.zip"):
+        target = Path("/kaggle/working/src")
+        subprocess.run(["unzip", "-qo", str(archive), "-d", str(target / "cheo")], check=True)
+        return target
+    raise SystemExit("cheo package not found under /kaggle/input")
+
+
+def load_secrets() -> None:
+    try:
+        from kaggle_secrets import UserSecretsClient
+        os.environ.setdefault("HF_TOKEN", UserSecretsClient().get_secret("HF_TOKEN"))
+    except Exception:
+        print("no HF_TOKEN secret; gated models or datasets will fail")
+
+
+def main() -> int:
+    src = find_src()
+    run_file = next(INPUT.rglob("run.json"))
+    input_dir = run_file.parent
+    sys.path.insert(0, str(src))
+    from cheo.pipeline import load_config, plan
+
+    config = load_config(json.loads(run_file.read_text(encoding="utf-8")))
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
+    load_secrets()
+
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "unsloth", "lm-eval"], check=True)
+    freeze = subprocess.run([sys.executable, "-m", "pip", "freeze"], capture_output=True, text=True).stdout
+    keep = ("torch==", "transformers==", "trl==", "peft==", "unsloth==", "lm_eval==", "lm-eval==", "datasets==")
+    (OUT / "versions.txt").write_text("\n".join(l for l in freeze.splitlines() if l.startswith(keep)))
+
+    env = {**os.environ, "PYTHONPATH": str(src), "PYTHONDONTWRITEBYTECODE": "1"}
+    timings = {}
+    for name, argv in plan(config, input_dir, OUT):
+        module = "cheo" if name == "check" else "cheo.bench"
+        print(f"== {name}", flush=True)
+        start = time.time()
+        log = OUT / "logs" / f"{name}.log"
+        log.parent.mkdir(exist_ok=True)
+        with log.open("w") as handle:
+            code = subprocess.run([sys.executable, "-m", module, *argv], env=env,
+                                  stdout=handle, stderr=subprocess.STDOUT).returncode
+        timings[name] = round(time.time() - start, 1)
+        (OUT / "timings.json").write_text(json.dumps(timings, indent=2))
+        print(log.read_text()[-3000:], flush=True)
+        if code != 0:
+            print(f"step {name} failed with exit code {code}; see out/logs/{name}.log")
+            return code
+    if not config["keep_adapter"]:
+        subprocess.run(["rm", "-rf", str(OUT / "tuned" / "adapter")])
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
